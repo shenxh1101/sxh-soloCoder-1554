@@ -10,6 +10,14 @@ const StateManager = (function() {
         completed: { label: '已取', color: '#7f8c8d', icon: 'fa-check-circle' }
     };
 
+    const PAYMENT_METHODS = [
+        { value: 'cash', label: '现金', icon: 'fa-money-bill-wave' },
+        { value: 'wechat', label: '微信', icon: 'fa-brands fa-weixin' },
+        { value: 'alipay', label: '支付宝', icon: 'fa-brands fa-alipay' },
+        { value: 'card', label: '刷卡', icon: 'fa-credit-card' },
+        { value: 'credit', label: '挂账', icon: 'fa-book' }
+    ];
+
     function getStatusInfo(status) {
         return STATUS_INFO[status] || { label: status, color: '#999', icon: 'fa-question' };
     }
@@ -50,6 +58,21 @@ const StateManager = (function() {
 
     function canTransitionTo(fromStatus, toStatus) {
         return isValidStatusTransition(fromStatus, toStatus);
+    }
+
+    function getPaymentMethods() {
+        return PAYMENT_METHODS;
+    }
+
+    function getPaymentMethodLabel(method) {
+        const pm = PAYMENT_METHODS.find(p => p.value === method);
+        return pm ? pm.label : method;
+    }
+
+    function isAdjacentStatus(fromStatus, toStatus) {
+        const fromIndex = STATUS_ORDER.indexOf(fromStatus);
+        const toIndex = STATUS_ORDER.indexOf(toStatus);
+        return Math.abs(toIndex - fromIndex) === 1;
     }
 
     function changeStatus(clothingId, newStatus, operator = '系统') {
@@ -93,6 +116,14 @@ const StateManager = (function() {
     }
 
     function completePickup(clothingId, operator = '系统') {
+        return completePickupWithPayment(clothingId, {
+            paidAmount: null,
+            paymentMethod: 'cash',
+            debtRemark: ''
+        }, operator);
+    }
+
+    function completePickupWithPayment(clothingId, paymentInfo, operator = '系统') {
         const clothing = Storage.getClothingById(clothingId);
         if (!clothing) {
             return { success: false, message: '衣物记录不存在' };
@@ -102,7 +133,45 @@ const StateManager = (function() {
             return { success: false, message: '只有"待取"状态的衣物才能确认取衣' };
         }
 
-        return changeStatus(clothingId, 'completed', operator);
+        const oldStatus = clothing.status;
+        const amount = Number(clothing.amount || 0);
+        const paidAmount = paymentInfo.paidAmount !== null && paymentInfo.paidAmount !== '' 
+            ? Number(paymentInfo.paidAmount) 
+            : amount;
+        const paymentMethod = paymentInfo.paymentMethod || 'cash';
+        const debtRemark = paymentInfo.debtRemark || '';
+        const isSettled = paidAmount >= amount;
+
+        const updates = {
+            status: 'completed',
+            paidAmount,
+            paymentMethod,
+            debtRemark,
+            isSettled,
+            pickupAt: new Date().toISOString()
+        };
+
+        const updated = Storage.updateClothing(clothingId, updates);
+        
+        if (updated) {
+            Storage.addLog({
+                clothingId,
+                fromStatus: oldStatus,
+                toStatus: 'completed',
+                operator,
+                paymentMethod,
+                paidAmount,
+                isSettled,
+                debtRemark
+            });
+            return { 
+                success: true, 
+                message: `取衣确认成功${isSettled ? '，已结清' : '，未结清'}`, 
+                clothing: updated 
+            };
+        }
+        
+        return { success: false, message: '取衣确认失败' };
     }
 
     function getAllStatuses() {
@@ -141,10 +210,14 @@ const StateManager = (function() {
         getPreviousStatus,
         isValidStatusTransition,
         canTransitionTo,
+        isAdjacentStatus,
         changeStatus,
         advanceStatus,
         completePickup,
+        completePickupWithPayment,
         getAllStatuses,
-        batchAdvanceStatus
+        batchAdvanceStatus,
+        getPaymentMethods,
+        getPaymentMethodLabel
     };
 })();

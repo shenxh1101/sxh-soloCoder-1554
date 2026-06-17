@@ -80,11 +80,35 @@ const DragManager = (function() {
         
         if (!draggedId || !draggedElement) return false;
         
-        const targetStatus = this.closest('.kanban-column')?.dataset.status;
+        const targetColumn = this.closest('.kanban-column');
+        const targetStatus = targetColumn?.dataset.status;
         if (!targetStatus) return false;
         
         const clothing = Storage.getClothingById(draggedId);
         if (!clothing) return false;
+        
+        const fromLabel = StateManager.getStatusLabel(clothing.status);
+        const toLabel = StateManager.getStatusLabel(targetStatus);
+        
+        if (!StateManager.isAdjacentStatus(clothing.status, targetStatus)) {
+            showToast(`拖拽错误：只能从"${fromLabel}"${StateManager.getStatusOrder(targetStatus) > StateManager.getStatusOrder(clothing.status) ? '前进到' : '回退到'}"相邻状态"${toLabel}"`, 'error');
+            targetColumn.classList.add('drop-error');
+            setTimeout(() => targetColumn.classList.remove('drop-error'), 1000);
+            if (typeof onStatusChange === 'function') {
+                onStatusChange(draggedId, clothing.status, false);
+            }
+            return false;
+        }
+        
+        if (!StateManager.isValidStatusTransition(clothing.status, targetStatus)) {
+            showToast(`状态流转错误：无法从"${fromLabel}"跳转到"${toLabel}"，只能顺序流转`, 'error');
+            targetColumn.classList.add('drop-error');
+            setTimeout(() => targetColumn.classList.remove('drop-error'), 1000);
+            if (typeof onStatusChange === 'function') {
+                onStatusChange(draggedId, clothing.status, false);
+            }
+            return false;
+        }
         
         const result = StateManager.changeStatus(draggedId, targetStatus, '拖拽操作');
         
@@ -93,12 +117,16 @@ const DragManager = (function() {
                 originalParent.removeChild(draggedElement);
             }
             showToast(result.message, 'success');
+            targetColumn.classList.add('drop-success');
+            setTimeout(() => targetColumn.classList.remove('drop-success'), 800);
             
             if (typeof onStatusChange === 'function') {
-                onStatusChange(draggedId, targetStatus);
+                onStatusChange(draggedId, targetStatus, true);
             }
         } else {
             showToast(result.message, 'error');
+            targetColumn.classList.add('drop-error');
+            setTimeout(() => targetColumn.classList.remove('drop-error'), 1000);
         }
         
         return false;

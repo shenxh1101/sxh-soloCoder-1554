@@ -386,6 +386,8 @@
                             </div>
                         </div>
 
+                        <div id="payment-summary"></div>
+
                         <div class="report-details">
                             <h4>收衣明细</h4>
                             <div class="table-container">
@@ -437,10 +439,12 @@
                             </div>
                             <div class="modal-body">
                                 <p>即将导入以下衣物数据，请确认：</p>
+                                <div id="import-error-info"></div>
                                 <div class="table-container">
                                     <table class="data-table" id="import-preview-table">
                                         <thead>
                                             <tr>
+                                                <th style="width: 60px;">行号</th>
                                                 <th>衣物类型</th>
                                                 <th>颜色</th>
                                                 <th>数量</th>
@@ -494,6 +498,72 @@
                 </button>
                 <button class="btn btn-success" id="pickup-btn" style="display: none;">
                     <i class="fas fa-gift"></i> 确认取衣
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal" id="payment-modal">
+        <div class="modal-content payment-modal-content">
+            <div class="modal-header">
+                <h3>取衣结算</h3>
+                <button class="modal-close" data-close="payment-modal">&times;</button>
+            </div>
+            <div class="modal-body" id="payment-modal-body">
+                <div class="payment-info">
+                    <div class="payment-row">
+                        <span class="payment-label">取衣码：</span>
+                        <span class="payment-value" id="payment-pickup-code">-</span>
+                    </div>
+                    <div class="payment-row">
+                        <span class="payment-label">衣物信息：</span>
+                        <span class="payment-value" id="payment-clothing-info">-</span>
+                    </div>
+                    <div class="payment-row">
+                        <span class="payment-label">应收金额：</span>
+                        <span class="payment-value amount" id="payment-total-amount">¥0.00</span>
+                    </div>
+                </div>
+                
+                <div class="payment-form">
+                    <div class="form-group">
+                        <label for="payment-amount">实收金额 <span class="required">*</span></label>
+                        <input type="number" id="payment-amount" step="0.01" min="0" placeholder="请输入实收金额">
+                        <small id="payment-amount-hint" class="form-hint"></small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="payment-method">付款方式 <span class="required">*</span></label>
+                        <select id="payment-method">
+                            <option value="cash">现金</option>
+                            <option value="wechat">微信</option>
+                            <option value="alipay">支付宝</option>
+                            <option value="card">刷卡</option>
+                            <option value="credit">挂账</option>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group" id="debt-remark-group" style="display: none;">
+                        <label for="debt-remark">欠款备注</label>
+                        <textarea id="debt-remark" rows="2" placeholder="如有欠款，请注明原因"></textarea>
+                    </div>
+                    
+                    <div class="payment-summary" id="payment-summary">
+                        <div class="summary-row">
+                            <span>结清状态：</span>
+                            <span class="status-badge settled" id="payment-settled-status">已结清</span>
+                        </div>
+                        <div class="summary-row" id="payment-debt-row" style="display: none;">
+                            <span>欠款金额：</span>
+                            <span class="debt-amount" id="payment-debt-amount">¥0.00</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="cancel-payment-btn" data-close="payment-modal">取消</button>
+                <button class="btn btn-success" id="confirm-payment-btn">
+                    <i class="fas fa-check-circle"></i> 确认结算并取衣
                 </button>
             </div>
         </div>

@@ -1,6 +1,7 @@
 let selectedClothingIds = [];
 let currentViewingClothing = null;
 let pendingImportData = [];
+let pendingImportValidation = null;
 
 function showToast(message, type = 'info') {
     const toast = document.getElementById('toast');
@@ -90,21 +91,27 @@ function renderClothingCard(clothing, showCheckbox = false) {
     const isOverdue = OverdueManager.isOverdue(clothing);
     const overdueDays = OverdueManager.getOverdueDays(clothing.pickupDate);
     const statusInfo = StateManager.getStatusInfo(clothing.status);
+    const isCompleted = clothing.status === 'completed';
+    const isSettled = clothing.isSettled !== false;
     
     return `
         <div class="clothing-card ${isOverdue ? 'overdue' : ''}" 
              data-id="${clothing.id}" 
              data-status="${clothing.status}"
-             draggable="true">
-            ${showCheckbox ? `<input type="checkbox" class="card-checkbox" data-id="${clothing.id}">` : ''}
-            <div class="card-pickup-code">${clothing.pickupCode}</div>
+             draggable="${!isCompleted}">
+            ${showCheckbox && !isCompleted ? `<input type="checkbox" class="card-checkbox" data-id="${clothing.id}">` : ''}
+            <div class="card-pickup-code">
+                ${clothing.pickupCode}
+                ${isOverdue ? `<span class="overdue-days-badge">逾期${overdueDays}天</span>` : ''}
+            </div>
             <div class="card-type">${clothing.type} · ${clothing.color}</div>
             <div class="card-meta">
                 <span><i class="fas fa-layer-group"></i> ${clothing.quantity}件</span>
                 <span><i class="fas fa-phone"></i> ${clothing.customerPhone.slice(-4)}</span>
                 <span style="color: ${statusInfo.color};"><i class="fas ${statusInfo.icon}"></i> ${statusInfo.label}</span>
             </div>
-            ${isOverdue ? `<span class="card-overdue-badge">逾期${overdueDays}天</span>` : ''}
+            ${isCompleted ? `<span class="card-settled-badge ${isSettled ? 'settled' : 'unsettled'}">${isSettled ? '已结清' : '未结清'}</span>` : ''}
+            ${isOverdue && !isCompleted ? `<span class="card-overdue-badge">逾期${overdueDays}天</span>` : ''}
         </div>
     `;
 }
@@ -112,15 +119,15 @@ function renderClothingCard(clothing, showCheckbox = false) {
 function renderDashboard() {
     const stats = ReportManager.getStatistics();
     
-    document.getElementById('stat-today-received').textContent = stats.todayReceived;
-    document.getElementById('stat-today-picked').textContent = stats.todayPicked;
+    document.getElementById('stat-today-received').textContent = `${stats.todayReceivedOrders}单/${stats.todayReceivedPieces}件`;
+    document.getElementById('stat-today-picked').textContent = `${stats.todayPickedOrders}单/${stats.todayPickedPieces}件`;
     document.getElementById('stat-today-amount').textContent = `¥${stats.todayAmount.toFixed(0)}`;
     document.getElementById('stat-today-paid').textContent = `¥${stats.todayPaid.toFixed(0)}`;
     
     const statuses = ['received', 'washing', 'ironing', 'checking', 'ready'];
     statuses.forEach(status => {
-        const count = Storage.getClothingByStatus(status).length;
-        document.getElementById(`count-${status}`).textContent = count;
+        const statusStat = stats.statusStats[status] || { orders: 0, pieces: 0 };
+        document.getElementById(`count-${status}`).textContent = `${statusStat.orders}单/${statusStat.pieces}件`;
         
         const clothes = Storage.getClothingByStatus(status).slice(0, 3);
         const container = document.getElementById(`cards-${status}`);
@@ -226,8 +233,53 @@ function showClothingDetail(clothing) {
     const isOverdue = OverdueManager.isOverdue(clothing);
     const overdueDays = OverdueManager.getOverdueDays(clothing.pickupDate);
     const nextStatus = StateManager.getNextStatus(clothing.status);
+    const isSettled = clothing.isSettled !== false;
+    const isCompleted = clothing.status === 'completed';
+    
+    let overdueHTML = '';
+    if (isOverdue) {
+        overdueHTML = `
+            <div class="clothing-detail-overdue">
+                <i class="fas fa-exclamation-triangle"></i>
+                <span class="overdue-text">该衣物已逾期 ${overdueDays} 天，请尽快联系客户取衣</span>
+            </div>
+        `;
+    }
+    
+    let paymentHTML = '';
+    if (isCompleted) {
+        const paymentMethod = clothing.paymentMethod ? StateManager.getPaymentMethodLabel(clothing.paymentMethod) : '-';
+        paymentHTML = `
+            <div class="detail-item">
+                <div class="detail-label">付款方式</div>
+                <div class="detail-value">${paymentMethod}</div>
+            </div>
+            <div class="detail-item">
+                <div class="detail-label">结清状态</div>
+                <div class="detail-value">
+                    <span class="status-badge ${isSettled ? 'settled' : 'unsettled'}">
+                        ${isSettled ? '已结清' : '未结清'}
+                    </span>
+                </div>
+            </div>
+            ${clothing.debtRemark ? `
+            <div class="detail-item full-width" style="grid-column: 1 / -1;">
+                <div class="detail-label">欠款备注</div>
+                <div class="detail-value" style="color: var(--warning-color);">${clothing.debtRemark}</div>
+            </div>
+            ` : ''}
+            ${clothing.pickupAt ? `
+            <div class="detail-item">
+                <div class="detail-label">取衣时间</div>
+                <div class="detail-value">${new Date(clothing.pickupAt).toLocaleString('zh-CN')}</div>
+            </div>
+            ` : ''}
+        `;
+    }
     
     const detailHTML = `
+        ${overdueHTML}
+        
         <div class="detail-info">
             <div class="detail-item">
                 <div class="detail-label">取衣码</div>
@@ -239,6 +291,7 @@ function showClothingDetail(clothing) {
                     <span class="status-badge ${clothing.status}">
                         ${StateManager.getStatusLabel(clothing.status)}
                     </span>
+                    ${isOverdue && !isCompleted ? `<span class="overdue-days-badge">逾期${overdueDays}天</span>` : ''}
                 </div>
             </div>
             <div class="detail-item">
@@ -274,6 +327,7 @@ function showClothingDetail(clothing) {
                 <div class="detail-label">实收金额</div>
                 <div class="detail-value">¥${Number(clothing.paidAmount || clothing.amount).toFixed(2)}</div>
             </div>
+            ${paymentHTML}
             <div class="detail-item">
                 <div class="detail-label">收衣时间</div>
                 <div class="detail-value">${new Date(clothing.createdAt).toLocaleString('zh-CN')}</div>
@@ -295,10 +349,12 @@ function showClothingDetail(clothing) {
                         <div class="timeline-status">
                             ${log.fromStatus ? `${StateManager.getStatusLabel(log.fromStatus)} → ` : ''}
                             <strong>${StateManager.getStatusLabel(log.toStatus)}</strong>
+                            ${log.paymentMethod ? `<span style="margin-left: 8px; color: var(--text-secondary); font-size: 12px;">(${StateManager.getPaymentMethodLabel(log.paymentMethod)} ¥${Number(log.paidAmount || 0).toFixed(2)})</span>` : ''}
                         </div>
                         <div class="timeline-time">
                             操作人：${log.operator} · ${new Date(log.createdAt).toLocaleString('zh-CN')}
                         </div>
+                        ${log.debtRemark ? `<div style="color: var(--warning-color); font-size: 12px; margin-top: 4px;">欠款备注：${log.debtRemark}</div>` : ''}
                     </div>
                 </div>
             `).join('') : '<p style="color: var(--text-secondary);">暂无流转记录</p>'}
@@ -310,7 +366,7 @@ function showClothingDetail(clothing) {
     const nextBtn = document.getElementById('next-status-btn');
     const pickupBtn = document.getElementById('pickup-btn');
     
-    if (nextStatus && clothing.status !== 'completed') {
+    if (nextStatus && !isCompleted) {
         nextBtn.style.display = 'inline-flex';
         nextBtn.innerHTML = `<i class="fas fa-arrow-right"></i> 推进到"${StateManager.getStatusLabel(nextStatus)}"`;
     } else {
@@ -319,6 +375,7 @@ function showClothingDetail(clothing) {
     
     if (clothing.status === 'ready') {
         pickupBtn.style.display = 'inline-flex';
+        pickupBtn.innerHTML = `<i class="fas fa-gift"></i> 结算并取衣`;
     } else {
         pickupBtn.style.display = 'none';
     }
@@ -522,24 +579,187 @@ function initKanban() {
     
     document.getElementById('pickup-btn').addEventListener('click', function() {
         if (!currentViewingClothing) return;
-        
-        if (confirm(`确认客户已取走 ${currentViewingClothing.pickupCode}？`)) {
-            const result = StateManager.completePickup(currentViewingClothing.id, '店员');
-            if (result.success) {
-                showToast('取衣确认成功！', 'success');
-                hideModal('detail-modal');
-                renderKanban();
-                renderDashboard();
-            } else {
-                showToast(result.message, 'error');
-            }
-        }
+        openPaymentModal(currentViewingClothing);
     });
+    
+    initPaymentModal();
     
     window.onClothingStatusChange = function() {
         renderKanban();
         renderDashboard();
     };
+}
+
+function openPaymentModal(clothing) {
+    currentViewingClothing = clothing;
+    
+    const totalAmount = Number(clothing.amount || 0);
+    const paymentMethods = StateManager.getPaymentMethods();
+    
+    const paymentHTML = `
+        <div class="payment-info">
+            <div class="payment-row">
+                <span class="payment-label">取衣码：</span>
+                <span class="payment-value" id="payment-pickup-code">${clothing.pickupCode}</span>
+            </div>
+            <div class="payment-row">
+                <span class="payment-label">衣物：</span>
+                <span class="payment-value">${clothing.type} · ${clothing.color} · ${clothing.quantity}件</span>
+            </div>
+            <div class="payment-row">
+                <span class="payment-label">客户电话：</span>
+                <span class="payment-value">${clothing.customerPhone}</span>
+            </div>
+            <div class="payment-row">
+                <span class="payment-label">应收金额：</span>
+                <span class="payment-value payment-total" id="payment-total-amount">¥${totalAmount.toFixed(2)}</span>
+            </div>
+        </div>
+        
+        <div class="payment-form">
+            <div class="form-group">
+                <label for="payment-paid-amount">实收金额 <span class="required">*</span></label>
+                <input type="number" id="payment-paid-amount" class="form-input" 
+                       value="${totalAmount.toFixed(2)}" step="0.01" min="0"
+                       placeholder="请输入实收金额">
+            </div>
+            
+            <div class="form-group">
+                <label for="payment-method">付款方式 <span class="required">*</span></label>
+                <select id="payment-method" class="form-input">
+                    ${paymentMethods.map(m => `
+                        <option value="${m.value}">
+                            <i class="fas ${m.icon}"></i> ${m.label}
+                        </option>
+                    `).join('')}
+                </select>
+            </div>
+            
+            <div class="form-group" id="debt-remark-group" style="display: none;">
+                <label for="payment-debt-remark">欠款备注</label>
+                <textarea id="payment-debt-remark" class="form-input" rows="2"
+                          placeholder="请记录欠款原因，如：客户下次一起付、记账等"></textarea>
+            </div>
+            
+            <div class="payment-summary" id="payment-summary-preview">
+                <div class="payment-summary-item">
+                    <span>应收金额：</span>
+                    <span>¥${totalAmount.toFixed(2)}</span>
+                </div>
+                <div class="payment-summary-item">
+                    <span>实收金额：</span>
+                    <span id="summary-paid">¥${totalAmount.toFixed(2)}</span>
+                </div>
+                <div class="payment-summary-item" id="summary-debt-row">
+                    <span>欠款金额：</span>
+                    <span id="summary-debt" style="color: var(--danger-color);">¥0.00</span>
+                </div>
+                <div class="payment-summary-item settlement-status">
+                    <span>结清状态：</span>
+                    <span id="summary-settled" class="status-badge settled">已结清</span>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    document.getElementById('payment-modal-body').innerHTML = paymentHTML;
+    hideModal('detail-modal');
+    showModal('payment-modal');
+    
+    bindPaymentModalEvents();
+}
+
+function bindPaymentModalEvents() {
+    const paidAmountInput = document.getElementById('payment-paid-amount');
+    const paymentMethodSelect = document.getElementById('payment-method');
+    const debtRemarkGroup = document.getElementById('debt-remark-group');
+    const confirmBtn = document.getElementById('confirm-payment-btn');
+    
+    function updatePaymentSummary() {
+        const totalAmount = Number(currentViewingClothing.amount || 0);
+        const paidAmount = Number(paidAmountInput.value) || 0;
+        const debtAmount = Math.max(0, totalAmount - paidAmount);
+        const isSettled = paidAmount >= totalAmount;
+        
+        document.getElementById('summary-paid').textContent = `¥${paidAmount.toFixed(2)}`;
+        document.getElementById('summary-debt').textContent = `¥${debtAmount.toFixed(2)}`;
+        document.getElementById('summary-debt-row').style.display = debtAmount > 0 ? 'flex' : 'none';
+        
+        const settledEl = document.getElementById('summary-settled');
+        settledEl.textContent = isSettled ? '已结清' : '未结清';
+        settledEl.className = `status-badge ${isSettled ? 'settled' : 'unsettled'}`;
+        
+        if (paymentMethodSelect.value === 'credit' || debtAmount > 0) {
+            debtRemarkGroup.style.display = 'block';
+        } else {
+            debtRemarkGroup.style.display = 'none';
+        }
+    }
+    
+    paidAmountInput.addEventListener('input', updatePaymentSummary);
+    paymentMethodSelect.addEventListener('change', updatePaymentSummary);
+    
+    confirmBtn.addEventListener('click', confirmPayment);
+    
+    updatePaymentSummary();
+}
+
+function confirmPayment() {
+    if (!currentViewingClothing) return;
+    
+    const paidAmount = Number(document.getElementById('payment-paid-amount').value);
+    const paymentMethod = document.getElementById('payment-method').value;
+    const debtRemark = document.getElementById('payment-debt-remark').value.trim();
+    
+    if (isNaN(paidAmount) || paidAmount < 0) {
+        showToast('请输入有效的实收金额', 'error');
+        return;
+    }
+    
+    const totalAmount = Number(currentViewingClothing.amount || 0);
+    const debtAmount = Math.max(0, totalAmount - paidAmount);
+    
+    if (debtAmount > 0 && !debtRemark) {
+        if (!confirm('存在欠款但未填写备注，是否继续？')) {
+            return;
+        }
+    }
+    
+    if (paymentMethod === 'credit' && !debtRemark) {
+        if (!confirm('选择挂账但未填写备注，是否继续？')) {
+            return;
+        }
+    }
+    
+    const paymentInfo = {
+        paidAmount,
+        paymentMethod,
+        debtRemark
+    };
+    
+    const result = StateManager.completePickupWithPayment(
+        currentViewingClothing.id, 
+        paymentInfo, 
+        '店员'
+    );
+    
+    if (result.success) {
+        showToast('结算成功！衣物已取走', 'success');
+        hideModal('payment-modal');
+        currentViewingClothing = null;
+        renderKanban();
+        renderDashboard();
+    } else {
+        showToast(result.message, 'error');
+    }
+}
+
+function initPaymentModal() {
+    const cancelBtn = document.getElementById('cancel-payment-btn');
+    cancelBtn.addEventListener('click', function() {
+        hideModal('payment-modal');
+        currentViewingClothing = null;
+    });
 }
 
 function handleScanCode() {
@@ -618,13 +838,30 @@ function executeQuery() {
         const logs = Storage.getLogsByClothingId(clothing.id);
         const isOverdue = OverdueManager.isOverdue(clothing);
         const overdueDays = OverdueManager.getOverdueDays(clothing.pickupDate);
+        const isCompleted = clothing.status === 'completed';
+        const isSettled = clothing.isSettled !== false;
+        const paidAmount = Number(clothing.paidAmount || clothing.amount).toFixed(2);
+        
+        let paymentInfo = '';
+        if (isCompleted) {
+            const paymentMethod = clothing.paymentMethod ? StateManager.getPaymentMethodLabel(clothing.paymentMethod) : '-';
+            paymentInfo = `
+                <span><strong>付款方式</strong>${paymentMethod}</span>
+                <span><strong>实收金额</strong>¥${paidAmount}</span>
+                <span><strong>结清状态</strong>
+                    <span class="status-badge ${isSettled ? 'settled' : 'unsettled'}" style="padding: 2px 8px; font-size: 12px;">
+                        ${isSettled ? '已结清' : '未结清'}
+                    </span>
+                </span>
+            `;
+        }
         
         return `
             <div class="query-result-item" data-id="${clothing.id}">
                 <div class="result-header">
                     <span class="result-code">
                         <i class="fas fa-barcode"></i> ${clothing.pickupCode}
-                        ${isOverdue ? `<span class="card-overdue-badge">逾期${overdueDays}天</span>` : ''}
+                        ${isOverdue && !isCompleted ? `<span class="overdue-days-badge">逾期${overdueDays}天</span>` : ''}
                     </span>
                     <span class="status-badge ${clothing.status}">
                         ${StateManager.getStatusLabel(clothing.status)}
@@ -633,8 +870,9 @@ function executeQuery() {
                 <div class="result-info">
                     <span><strong>衣物信息</strong>${clothing.type} · ${clothing.color} · ${clothing.quantity}件</span>
                     <span><strong>客户电话</strong>${clothing.customerPhone}</span>
-                    <span><strong>取衣日期</strong>${clothing.pickupDate}</span>
-                    <span><strong>费用</strong>¥${Number(clothing.amount).toFixed(2)}</span>
+                    <span><strong>取衣日期</strong>${clothing.pickupDate}${isOverdue ? ` <span style="color: var(--danger-color);">(逾期${overdueDays}天)</span>` : ''}</span>
+                    <span><strong>应收金额</strong>¥${Number(clothing.amount).toFixed(2)}</span>
+                    ${paymentInfo}
                 </div>
                 <div class="timeline">
                     <h5>流转记录</h5>
@@ -642,8 +880,12 @@ function executeQuery() {
                         <div class="timeline-item">
                             <div class="timeline-dot active"><i class="fas fa-check"></i></div>
                             <div class="timeline-content">
-                                <div class="timeline-status">${StateManager.getStatusLabel(log.toStatus)}</div>
+                                <div class="timeline-status">
+                                    ${StateManager.getStatusLabel(log.toStatus)}
+                                    ${log.paymentMethod ? `<span style="margin-left: 8px; color: var(--text-secondary); font-size: 12px;">(${StateManager.getPaymentMethodLabel(log.paymentMethod)} ¥${Number(log.paidAmount || 0).toFixed(2)})</span>` : ''}
+                                </div>
                                 <div class="timeline-time">${new Date(log.createdAt).toLocaleString('zh-CN')}</div>
+                                ${log.debtRemark ? `<div style="color: var(--warning-color); font-size: 12px; margin-top: 4px;">欠款备注：${log.debtRemark}</div>` : ''}
                             </div>
                         </div>
                     `).join('')}
@@ -691,8 +933,10 @@ function initReport() {
         
         ExcelManager.importFromExcel(file)
             .then(result => {
-                pendingImportData = result.data;
-                showImportPreview(result.data);
+                const validation = ExcelManager.validateImportData(result.data);
+                pendingImportData = validation.validData;
+                pendingImportValidation = validation;
+                showImportPreview(result.data, validation);
             })
             .catch(error => {
                 showToast(error.message, 'error');
@@ -731,18 +975,79 @@ function initReport() {
     });
 }
 
-function showImportPreview(data) {
+function showImportPreview(data, validation) {
     const tbody = document.querySelector('#import-preview-table tbody');
-    tbody.innerHTML = data.map(item => `
-        <tr>
-            <td>${item.type}</td>
-            <td>${item.color}</td>
-            <td>${item.quantity}</td>
-            <td>${item.customerPhone}</td>
-            <td>${item.pickupDate}</td>
-            <td>¥${Number(item.amount).toFixed(2)}</td>
-        </tr>
-    `).join('');
+    const errorInfoContainer = document.getElementById('import-error-info');
+    
+    let rowsHTML = '';
+    let errorInfoHTML = '';
+    
+    if (validation && validation.invalidRows && validation.invalidRows.length > 0) {
+        const errorMap = {};
+        validation.invalidRows.forEach(row => {
+            errorMap[row._rowNum] = row._errors;
+        });
+        
+        rowsHTML = data.map((item, index) => {
+            const rowNum = index + 2;
+            const hasError = errorMap[rowNum];
+            const errorClass = hasError ? 'import-error-row' : '';
+            const errorsText = hasError ? errorMap[rowNum].join('、') : '';
+            
+            return `
+                <tr class="${errorClass}">
+                    <td>${rowNum}</td>
+                    <td>${item.type || '-'}</td>
+                    <td>${item.color || '-'}</td>
+                    <td>${item.quantity || '-'}</td>
+                    <td>${item.customerPhone || '-'}</td>
+                    <td>${item.pickupDate || '-'}</td>
+                    <td>¥${Number(item.amount || 0).toFixed(2)}</td>
+                </tr>
+                ${hasError ? `
+                <tr class="import-error-detail">
+                    <td colspan="7">
+                        <i class="fas fa-exclamation-circle"></i>
+                        <strong>第${rowNum}行错误：</strong>${errorsText}
+                    </td>
+                </tr>
+                ` : ''}
+            `;
+        }).join('');
+        
+        errorInfoHTML = `
+            <div class="import-error-summary">
+                <i class="fas fa-exclamation-triangle"></i>
+                <span>共发现 ${validation.invalidRows.length} 行错误数据，这些行将被跳过</span>
+            </div>
+        `;
+        
+        const confirmBtn = document.getElementById('confirm-import');
+        confirmBtn.innerHTML = `<i class="fas fa-check"></i> 确认导入（${validation.validData.length}条有效）`;
+    } else {
+        rowsHTML = data.map((item, index) => `
+            <tr>
+                <td>${index + 2}</td>
+                <td>${item.type || '-'}</td>
+                <td>${item.color || '-'}</td>
+                <td>${item.quantity || '-'}</td>
+                <td>${item.customerPhone || '-'}</td>
+                <td>${item.pickupDate || '-'}</td>
+                <td>¥${Number(item.amount || 0).toFixed(2)}</td>
+            </tr>
+        `).join('');
+        
+        errorInfoHTML = '';
+        
+        const confirmBtn = document.getElementById('confirm-import');
+        confirmBtn.innerHTML = `<i class="fas fa-check"></i> 确认导入（共${data.length}条）`;
+    }
+    
+    tbody.innerHTML = rowsHTML;
+    
+    if (errorInfoContainer) {
+        errorInfoContainer.innerHTML = errorInfoHTML;
+    }
     
     document.getElementById('import-preview-modal').style.display = 'flex';
 }

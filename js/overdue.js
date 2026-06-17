@@ -16,7 +16,6 @@ const OverdueManager = (function() {
 
     function isOverdue(clothing) {
         if (!clothing || clothing.status === 'completed') return false;
-        if (clothing.status !== 'ready') return false;
         
         const overdueDays = getOverdueDays(clothing.pickupDate);
         return overdueDays > 0;

@@ -123,21 +123,23 @@ const ExcelManager = (function() {
     function validateImportData(jsonData) {
         const errors = [];
         const validData = [];
+        const invalidRows = [];
         const priceList = Pricing.getPriceList();
 
         if (!jsonData || jsonData.length === 0) {
             errors.push('Excel文件中没有数据');
-            return { validData, errors };
+            return { validData, errors, invalidRows };
         }
 
         jsonData.forEach((row, index) => {
             const rowNum = index + 2;
+            const rowData = { ...row, _rowNum: rowNum, _errors: [] };
             
-            const type = row['衣物类型'] || row['type'] || '';
-            const color = row['颜色'] || row['color'] || '';
+            const type = String(row['衣物类型'] || row['type'] || '').trim();
+            const color = String(row['颜色'] || row['color'] || '').trim();
             const quantity = parseInt(row['数量'] || row['quantity']) || 0;
             const customerPhone = String(row['客户电话'] || row['customerPhone'] || '').trim();
-            const pickupDate = String(row['取衣日期'] || row['pickupDate'] || '').trim();
+            const pickupDateRaw = row['取衣日期'] || row['pickupDate'] || '';
             const remark = String(row['备注'] || row['remark'] || '').trim();
 
             const rowErrors = [];
@@ -162,17 +164,21 @@ const ExcelManager = (function() {
                 rowErrors.push('客户电话格式不正确');
             }
 
-            if (!pickupDate) {
+            let parsedDate = null;
+            if (!pickupDateRaw && pickupDateRaw !== 0) {
                 rowErrors.push('取衣日期不能为空');
             } else {
-                const date = parseExcelDate(pickupDate);
-                if (!date || isNaN(date.getTime())) {
-                    rowErrors.push('取衣日期格式不正确');
+                parsedDate = parseExcelDate(pickupDateRaw);
+                if (!parsedDate || isNaN(parsedDate.getTime())) {
+                    rowErrors.push(`取衣日期格式不正确"${pickupDateRaw}"`);
                 }
             }
 
+            rowData._errors = rowErrors;
+
             if (rowErrors.length > 0) {
                 errors.push(`第${rowNum}行：${rowErrors.join('；')}`);
+                invalidRows.push(rowData);
             } else {
                 const amount = Pricing.calculatePrice(type, quantity);
                 validData.push({
@@ -180,18 +186,24 @@ const ExcelManager = (function() {
                     color,
                     quantity,
                     customerPhone,
-                    pickupDate: formatDate(parseExcelDate(pickupDate)),
+                    pickupDate: formatDate(parsedDate),
+                    pickupDateRaw,
                     remark,
                     amount,
-                    paidAmount: amount
+                    paidAmount: amount,
+                    _rowNum: rowNum
                 });
             }
         });
 
-        return { validData, errors };
+        return { validData, errors, invalidRows, totalRows: jsonData.length };
     }
 
     function parseExcelDate(dateValue) {
+        if (dateValue === null || dateValue === undefined || dateValue === '') {
+            return null;
+        }
+
         if (dateValue instanceof Date) {
             return dateValue;
         }
@@ -201,7 +213,9 @@ const ExcelManager = (function() {
             return new Date(epoch.getTime() + dateValue * 86400000);
         }
 
-        const date = new Date(dateValue);
+        const dateStr = String(dateValue).trim();
+
+        const date = new Date(dateStr);
         if (!isNaN(date.getTime())) {
             return date;
         }
@@ -209,26 +223,44 @@ const ExcelManager = (function() {
         const formats = [
             /^(\d{4})-(\d{1,2})-(\d{1,2})$/,
             /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/,
-            /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/
+            /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/,
+            /^(\d{4})年(\d{1,2})月(\d{1,2})日$/,
+            /^(\d{1,2})月(\d{1,2})日$/,
+            /^(\d{4})(\d{2})(\d{2})$/
         ];
 
         for (const format of formats) {
-            const match = String(dateValue).match(format);
+            const match = dateStr.match(format);
             if (match) {
                 let year, month, day;
+                
                 if (format === formats[2]) {
                     month = parseInt(match[1]) - 1;
                     day = parseInt(match[2]);
                     year = parseInt(match[3]);
+                } else if (format === formats[4]) {
+                    month = parseInt(match[1]) - 1;
+                    day = parseInt(match[2]);
+                    year = new Date().getFullYear();
                 } else {
                     year = parseInt(match[1]);
                     month = parseInt(match[2]) - 1;
                     day = parseInt(match[3]);
                 }
+                
                 const parsed = new Date(year, month, day);
                 if (!isNaN(parsed.getTime())) {
                     return parsed;
                 }
+            }
+        }
+
+        const cleanStr = dateStr.replace(/[年月.\s]/g, '-').replace(/日/g, '').replace(/-+/g, '-');
+        const simpleMatch = cleanStr.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+        if (simpleMatch) {
+            const parsed = new Date(parseInt(simpleMatch[1]), parseInt(simpleMatch[2]) - 1, parseInt(simpleMatch[3]));
+            if (!isNaN(parsed.getTime())) {
+                return parsed;
             }
         }
 
@@ -268,8 +300,21 @@ const ExcelManager = (function() {
         
         importData.forEach(item => {
             const pickupCode = CodeGenerator.generatePickupCode();
+            const amount = Number(item.amount || 0);
+            const paidAmount = Number(item.paidAmount || amount);
+            
             const clothing = Storage.saveClothing({
-                ...item,
+                type: item.type,
+                color: item.color,
+                quantity: Number(item.quantity || 1),
+                customerPhone: item.customerPhone,
+                pickupDate: item.pickupDate,
+                remark: item.remark || '',
+                amount,
+                paidAmount,
+                paymentMethod: item.paymentMethod || 'cash',
+                isSettled: paidAmount >= amount,
+                debtRemark: item.debtRemark || '',
                 pickupCode,
                 status: 'received'
             });
@@ -278,7 +323,8 @@ const ExcelManager = (function() {
                 clothingId: clothing.id,
                 fromStatus: null,
                 toStatus: 'received',
-                operator
+                operator,
+                remark: 'Excel批量导入'
             });
 
             savedClothes.push(clothing);
@@ -287,11 +333,60 @@ const ExcelManager = (function() {
         return savedClothes;
     }
 
+    function renderImportPreview(validatedData) {
+        const { validData, invalidRows, totalRows } = validatedData;
+        const tbody = document.querySelector('#import-preview-table tbody');
+        if (!tbody) return '';
+
+        if (!validData && !invalidRows) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:20px;">暂无数据</td></tr>';
+            return;
+        }
+
+        const allRows = [
+            ...invalidRows.map(r => ({ ...r, _isInvalid: true })),
+            ...validData.map(r => ({ ...r, _isInvalid: false }))
+        ].sort((a, b) => a._rowNum - b._rowNum);
+
+        tbody.innerHTML = allRows.map(row => {
+            const errorClass = row._isInvalid ? 'import-error-row' : '';
+            const errors = row._errors || [];
+            const errorText = errors.length > 0 ? errors.join('；') : '';
+
+            return `
+                <tr class="${errorClass}">
+                    <td>${row._rowNum}</td>
+                    <td>${row.type || ''}</td>
+                    <td>${row.color || ''}</td>
+                    <td>${row.quantity || ''}</td>
+                    <td>${row.customerPhone || ''}</td>
+                    <td>${row.pickupDate || row.pickupDateRaw || ''}</td>
+                    <td>¥${Number(row.amount || 0).toFixed(2)}</td>
+                </tr>
+                ${errorText ? `
+                <tr class="import-error-detail">
+                    <td colspan="7" style="color: #e74c3c; background: #fdf2f2; padding: 8px 16px;">
+                        <i class="fas fa-exclamation-circle"></i> 错误：${errorText}
+                    </td>
+                </tr>
+                ` : ''}
+            `;
+        }).join('');
+
+        return {
+            validCount: validData.length,
+            invalidCount: invalidRows.length,
+            totalCount: totalRows
+        };
+    }
+
     return {
         exportToExcel,
         exportAllToExcel,
         importFromExcel,
         validateImportData,
-        saveImportedData
+        saveImportedData,
+        renderImportPreview,
+        parseExcelDate
     };
 })();
