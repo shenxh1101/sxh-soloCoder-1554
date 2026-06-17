@@ -49,11 +49,33 @@ const CodeGenerator = (function() {
         };
     }
 
+    function generateOrderNo() {
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = String(now.getMonth() + 1).padStart(2, '0');
+        const day = String(now.getDate()).padStart(2, '0');
+        const hour = String(now.getHours()).padStart(2, '0');
+        const minute = String(now.getMinutes()).padStart(2, '0');
+        const second = String(now.getSeconds()).padStart(2, '0');
+        const datePart = `${year}${month}${day}${hour}${minute}${second}`;
+        
+        const randomPart = Math.floor(100 + Math.random() * 900);
+        
+        return `DD${datePart}${randomPart}`;
+    }
+
+    function validateOrderNo(orderNo) {
+        const pattern = /^DD\d{20}$/;
+        return pattern.test(orderNo);
+    }
+
     return {
         generatePickupCode,
         isCodeExists,
         validatePickupCode,
         formatCode,
-        parseCode
+        parseCode,
+        generateOrderNo,
+        validateOrderNo
     };
 })();

@@ -143,6 +143,88 @@ const Storage = (function() {
         localStorage.removeItem(LOGS_KEY);
     }
 
+    function getCustomerProfile(phone) {
+        const allClothes = getAllClothes();
+        const customerClothes = allClothes.filter(c => c.customerPhone === phone);
+
+        if (customerClothes.length === 0) {
+            return null;
+        }
+
+        const orderNos = new Set(customerClothes.map(c => c.orderNo).filter(Boolean));
+        const totalOrders = orderNos.size > 0 ? orderNos.size : customerClothes.length;
+
+        const totalPieces = customerClothes.reduce((sum, c) => sum + (Number(c.quantity) || 0), 0);
+        const totalAmount = customerClothes.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+        const totalPaidAmount = customerClothes.reduce((sum, c) => sum + (Number(c.paidAmount) || 0), 0);
+
+        const unpickedClothes = customerClothes.filter(c => c.status !== 'completed');
+        const unpickedPieces = unpickedClothes.reduce((sum, c) => sum + (Number(c.quantity) || 0), 0);
+        const unpickedAmount = unpickedClothes.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+
+        const debtClothes = customerClothes.filter(c => !c.isSettled);
+        const totalDebt = debtClothes.reduce((sum, c) => {
+            const amt = Number(c.amount || 0) - Number(c.paidAmount || 0);
+            return sum + Math.max(0, amt);
+        }, 0);
+
+        const overdueClothes = customerClothes.filter(c => OverdueManager && typeof OverdueManager.isOverdue === 'function' 
+            ? OverdueManager.isOverdue(c) 
+            : (new Date(c.pickupDate) < new Date() && c.status !== 'completed'));
+
+        const sortedClothes = [...customerClothes].sort((a, b) => 
+            new Date(b.createdAt) - new Date(a.createdAt)
+        );
+
+        const lastVisit = sortedClothes.length > 0 ? sortedClothes[0].createdAt : null;
+
+        return {
+            phone,
+            totalOrders,
+            totalClothes: customerClothes.length,
+            totalPieces,
+            totalAmount,
+            totalPaidAmount,
+            unpickedCount: unpickedClothes.length,
+            unpickedPieces,
+            unpickedAmount,
+            debtCount: debtClothes.length,
+            totalDebt,
+            overdueCount: overdueClothes.length,
+            lastVisit,
+            allClothes: sortedClothes,
+            unpickedClothes: unpickedClothes.sort((a, b) => new Date(a.pickupDate) - new Date(b.pickupDate)),
+            debtClothes
+        };
+    }
+
+    function getAllCustomerProfiles() {
+        const allClothes = getAllClothes();
+        const phoneMap = new Map();
+
+        allClothes.forEach(c => {
+            if (c.customerPhone) {
+                phoneMap.set(c.customerPhone, (phoneMap.get(c.customerPhone) || 0) + 1);
+            }
+        });
+
+        const profiles = [];
+        phoneMap.forEach((count, phone) => {
+            const profile = getCustomerProfile(phone);
+            if (profile) {
+                profiles.push(profile);
+            }
+        });
+
+        return profiles.sort((a, b) => b.totalOrders - a.totalOrders);
+    }
+
+    function getClothesByOrderNo(orderNo) {
+        const allClothes = getAllClothes();
+        return allClothes.filter(c => c.orderNo === orderNo)
+            .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0));
+    }
+
     return {
         generateId,
         getAllClothes,
@@ -159,6 +241,9 @@ const Storage = (function() {
         getSettings,
         saveSettings,
         getPriceList,
-        clearAllData
+        clearAllData,
+        getCustomerProfile,
+        getAllCustomerProfiles,
+        getClothesByOrderNo
     };
 })();

@@ -380,6 +380,60 @@ const ExcelManager = (function() {
         };
     }
 
+    function exportInvalidRows(invalidRows, filename = null) {
+        if (typeof XLSX === 'undefined') {
+            showToast('Excel导出库未加载', 'error');
+            return false;
+        }
+
+        if (!invalidRows || invalidRows.length === 0) {
+            showToast('没有可导出的错误数据', 'warning');
+            return false;
+        }
+
+        const ERROR_HEADERS = [
+            { key: '_rowNum', label: '原行号' },
+            { key: 'type', label: '衣物类型' },
+            { key: 'color', label: '颜色' },
+            { key: 'quantity', label: '数量' },
+            { key: 'customerPhone', label: '客户电话' },
+            { key: 'pickupDateRaw', label: '取衣日期' },
+            { key: 'remark', label: '备注' },
+            { key: '_errors', label: '错误原因' }
+        ];
+
+        const exportData = invalidRows.map(row => {
+            const out = {};
+            ERROR_HEADERS.forEach(header => {
+                let value = row[header.key];
+                if (header.key === '_errors' && Array.isArray(value)) {
+                    value = value.join('；');
+                }
+                if (value === null || value === undefined) {
+                    value = '';
+                }
+                out[header.label] = value;
+            });
+            return out;
+        });
+
+        const ws = XLSX.utils.json_to_sheet(exportData);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, '待修正数据');
+
+        const today = new Date();
+        const dateStr = today.getFullYear() +
+            String(today.getMonth() + 1).padStart(2, '0') +
+            String(today.getDate()).padStart(2, '0') +
+            String(today.getHours()).padStart(2, '0') +
+            String(today.getMinutes()).padStart(2, '0');
+        const finalFilename = filename || `导入错误修正_${dateStr}.xlsx`;
+
+        XLSX.writeFile(wb, finalFilename);
+        showToast('错误行已导出，请修正后重新导入', 'success');
+        return true;
+    }
+
     return {
         exportToExcel,
         exportAllToExcel,
@@ -387,6 +441,7 @@ const ExcelManager = (function() {
         validateImportData,
         saveImportedData,
         renderImportPreview,
-        parseExcelDate
+        parseExcelDate,
+        exportInvalidRows
     };
 })();
