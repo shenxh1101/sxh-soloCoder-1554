@@ -95,16 +95,19 @@ const ExcelManager = (function() {
                     const worksheet = workbook.Sheets[firstSheetName];
                     const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
 
-                    const validatedData = validateImportData(jsonData);
-                    
-                    if (validatedData.errors.length > 0) {
-                        reject(new Error(`数据验证失败：\n${validatedData.errors.join('\n')}`));
+                    if (!jsonData || jsonData.length === 0) {
+                        reject(new Error('Excel文件中没有数据'));
                         return;
                     }
 
+                    const validatedData = validateImportData(jsonData);
+
                     resolve({
-                        data: validatedData.validData,
-                        count: validatedData.validData.length,
+                        data: jsonData,
+                        validatedData: validatedData,
+                        validCount: validatedData.validData.length,
+                        invalidCount: validatedData.invalidRows.length,
+                        totalCount: jsonData.length,
                         rawData: jsonData
                     });
                 } catch (error) {
@@ -120,15 +123,36 @@ const ExcelManager = (function() {
         });
     }
 
+    const COLUMN_MAPPING = {
+        '衣物类型': 'type',
+        'type': 'type',
+        '颜色': 'color',
+        'color': 'color',
+        '数量': 'quantity',
+        'quantity': 'quantity',
+        '客户电话': 'customerPhone',
+        'customerPhone': 'customerPhone',
+        '取衣日期': 'pickupDate',
+        'pickupDate': 'pickupDate',
+        '备注': 'remark',
+        'remark': 'remark'
+    };
+
+    function detectHeaders(firstRow) {
+        if (!firstRow) return [];
+        return Object.keys(firstRow);
+    }
+
     function validateImportData(jsonData) {
         const errors = [];
         const validData = [];
         const invalidRows = [];
         const priceList = Pricing.getPriceList();
+        const originalHeaders = detectHeaders(jsonData && jsonData[0]);
 
         if (!jsonData || jsonData.length === 0) {
             errors.push('Excel文件中没有数据');
-            return { validData, errors, invalidRows };
+            return { validData, errors, invalidRows, originalHeaders };
         }
 
         jsonData.forEach((row, index) => {
@@ -141,6 +165,10 @@ const ExcelManager = (function() {
             const customerPhone = String(row['客户电话'] || row['customerPhone'] || '').trim();
             const pickupDateRaw = row['取衣日期'] || row['pickupDate'] || '';
             const remark = String(row['备注'] || row['remark'] || '').trim();
+
+            rowData._originalRow = { ...row };
+            rowData._originalHeaders = originalHeaders;
+            rowData._extracted = { type, color, quantity, customerPhone, pickupDateRaw, remark };
 
             const rowErrors = [];
 
@@ -196,7 +224,7 @@ const ExcelManager = (function() {
             }
         });
 
-        return { validData, errors, invalidRows, totalRows: jsonData.length };
+        return { validData, errors, invalidRows, totalRows: jsonData.length, originalHeaders };
     }
 
     function parseExcelDate(dateValue) {
@@ -297,13 +325,14 @@ const ExcelManager = (function() {
 
     function saveImportedData(importData, operator = '批量导入') {
         const savedClothes = [];
+        const importGroupId = 'excel_' + Date.now();
         
-        importData.forEach(item => {
+        importData.forEach((item, index) => {
             const pickupCode = CodeGenerator.generatePickupCode();
             const amount = Number(item.amount || 0);
             const paidAmount = Number(item.paidAmount || amount);
             
-            const clothing = Storage.saveClothing({
+            const clothingData = {
                 type: item.type,
                 color: item.color,
                 quantity: Number(item.quantity || 1),
@@ -316,8 +345,18 @@ const ExcelManager = (function() {
                 isSettled: paidAmount >= amount,
                 debtRemark: item.debtRemark || '',
                 pickupCode,
-                status: 'received'
-            });
+                status: 'received',
+                source: 'excel',
+                importGroupId: importGroupId,
+                importIndex: index + 1
+            };
+            
+            if (item.orderNo) {
+                clothingData.orderNo = item.orderNo;
+                clothingData.orderIndex = item.orderIndex;
+            }
+            
+            const clothing = Storage.saveClothing(clothingData);
 
             Storage.addLog({
                 clothingId: clothing.id,
@@ -391,29 +430,38 @@ const ExcelManager = (function() {
             return false;
         }
 
-        const ERROR_HEADERS = [
-            { key: '_rowNum', label: '原行号' },
-            { key: 'type', label: '衣物类型' },
-            { key: 'color', label: '颜色' },
-            { key: 'quantity', label: '数量' },
-            { key: 'customerPhone', label: '客户电话' },
-            { key: 'pickupDateRaw', label: '取衣日期' },
-            { key: 'remark', label: '备注' },
-            { key: '_errors', label: '错误原因' }
-        ];
+        const standardColumns = ['衣物类型', '颜色', '数量', '客户电话', '取衣日期', '备注'];
 
         const exportData = invalidRows.map(row => {
             const out = {};
-            ERROR_HEADERS.forEach(header => {
-                let value = row[header.key];
-                if (header.key === '_errors' && Array.isArray(value)) {
-                    value = value.join('；');
+            const originalRow = row._originalRow || row;
+            const originalHeaders = row._originalHeaders || [];
+
+            standardColumns.forEach(col => {
+                let value = originalRow[col];
+                if (value === null || value === undefined) {
+                    value = row[COLUMN_MAPPING[col]];
                 }
                 if (value === null || value === undefined) {
                     value = '';
                 }
-                out[header.label] = value;
+                out[col] = value;
             });
+
+            if (Array.isArray(originalHeaders) && originalHeaders.length > 0) {
+                originalHeaders.forEach(col => {
+                    if (!standardColumns.includes(col) && !col.startsWith('_')) {
+                        let val = originalRow[col];
+                        out[col] = (val === null || val === undefined) ? '' : val;
+                    }
+                });
+            }
+
+            const errors = row._errors;
+            if (errors && Array.isArray(errors)) {
+                out['错误原因'] = errors.join('；');
+            }
+
             return out;
         });
 

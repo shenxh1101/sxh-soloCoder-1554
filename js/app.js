@@ -1107,12 +1107,21 @@ function renderCustomerProfile(profile) {
 
     const clothesByOrder = {};
     profile.allClothes.forEach(c => {
-        const key = c.orderNo || `single_${c.id}`;
+        let key;
+        if (c.orderNo) {
+            key = 'order_' + c.orderNo;
+        } else if (c.importGroupId) {
+            key = 'import_' + c.importGroupId + '_' + c.id;
+        } else {
+            key = 'single_' + c.id;
+        }
         if (!clothesByOrder[key]) {
             clothesByOrder[key] = {
                 orderNo: c.orderNo,
                 createdAt: c.createdAt,
                 pickupDate: c.pickupDate,
+                source: c.source || (c.orderNo ? 'manual' : 'single'),
+                importGroupId: c.importGroupId,
                 clothes: []
             };
         }
@@ -1130,6 +1139,19 @@ function renderCustomerProfile(profile) {
         const totalPieces = orderClothes.reduce((s, c) => s + Number(c.quantity || 0), 0);
         const allCompleted = orderClothes.every(c => c.status === 'completed');
         const isOverdue = orderClothes.some(c => OverdueManager.isOverdue(c));
+        
+        let orderLabel;
+        if (order.orderNo) {
+            orderLabel = `订单 #${order.orderNo.slice(-10)}`;
+        } else if (order.source === 'excel') {
+            orderLabel = `Excel导入 #${orderClothes[0].importIndex || (idx + 1)}`;
+        } else {
+            orderLabel = `第${idx + 1}单（单件）`;
+        }
+
+        const sourceBadge = order.source === 'excel' 
+            ? '<span style="display: inline-block; background: rgba(155,89,182,0.1); color: #9b59b6; padding: 2px 6px; border-radius: 4px; font-size: 11px; margin-left: 8px;">Excel导入</span>' 
+            : '';
         
         const clothesHTML = orderClothes.map(c => {
             const overdueDays = OverdueManager.getOverdueDays(c.pickupDate);
@@ -1161,8 +1183,9 @@ function renderCustomerProfile(profile) {
                 <div style="background: #f8f9fa; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center;">
                     <div>
                         <strong style="color: #2c3e50;">
-                            ${order.orderNo ? `订单 #${order.orderNo.slice(-10)}` : `第${idx + 1}单`}
+                            ${orderLabel}
                         </strong>
+                        ${sourceBadge}
                         <span style="margin-left: 12px; font-size: 12px; color: #95a5a6;">
                             ${new Date(order.createdAt).toLocaleDateString('zh-CN')}
                         </span>
@@ -1367,7 +1390,7 @@ function initReport() {
         
         ExcelManager.importFromExcel(file)
             .then(result => {
-                const validation = ExcelManager.validateImportData(result.data);
+                const validation = result.validatedData;
                 pendingImportData = validation.validData;
                 pendingImportValidation = validation;
                 showImportPreview(result.data, validation);

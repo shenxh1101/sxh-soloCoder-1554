@@ -151,8 +151,15 @@ const Storage = (function() {
             return null;
         }
 
-        const orderNos = new Set(customerClothes.map(c => c.orderNo).filter(Boolean));
-        const totalOrders = orderNos.size > 0 ? orderNos.size : customerClothes.length;
+        const orderIdentifiers = new Set();
+        customerClothes.forEach(c => {
+            if (c.orderNo) {
+                orderIdentifiers.add('order_' + c.orderNo);
+            } else {
+                orderIdentifiers.add('single_' + c.id);
+            }
+        });
+        const totalOrders = orderIdentifiers.size;
 
         const totalPieces = customerClothes.reduce((sum, c) => sum + (Number(c.quantity) || 0), 0);
         const totalAmount = customerClothes.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
