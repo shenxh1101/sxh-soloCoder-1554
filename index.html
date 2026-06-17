@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>干洗店衣物收发与进度追踪系统</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <div class="app-container">
+        <aside class="sidebar">
+            <div class="logo">
+                <i class="fas fa-shirt"></i>
+                <h1>洁净干洗</h1>
+            </div>
+            <nav class="nav-menu">
+                <a href="#" class="nav-item active" data-view="dashboard">
+                    <i class="fas fa-home"></i>
+                    <span>首页仪表板</span>
+                </a>
+                <a href="#" class="nav-item" data-view="receive">
+                    <i class="fas fa-plus-circle"></i>
+                    <span>收衣登记</span>
+                </a>
+                <a href="#" class="nav-item" data-view="kanban">
+                    <i class="fas fa-columns"></i>
+                    <span>状态流转</span>
+                </a>
+                <a href="#" class="nav-item" data-view="query">
+                    <i class="fas fa-search"></i>
+                    <span>客户查询</span>
+                </a>
+                <a href="#" class="nav-item" data-view="report">
+                    <i class="fas fa-chart-bar"></i>
+                    <span>报表中心</span>
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <p>干洗店管理系统 v1.0</p>
+            </div>
+        </aside>
+
+        <main class="main-content">
+            <header class="top-bar">
+                <div class="top-bar-left">
+                    <h2 id="page-title">首页仪表板</h2>
+                </div>
+                <div class="top-bar-right">
+                    <div class="datetime" id="current-datetime"></div>
+                    <div class="user-info">
+                        <i class="fas fa-user-circle"></i>
+                        <span>店员</span>
+                    </div>
+                </div>
+            </header>
+
+            <section id="view-dashboard" class="view active">
+                <div class="overdue-alert" id="overdue-alert" style="display: none;">
+                    <div class="overdue-header">
+                        <i class="fas fa-exclamation-triangle"></i>
+                        <span>逾期提醒</span>
+                        <span class="overdue-count" id="overdue-count">0</span>
+                        <span>件衣物已逾期</span>
+                    </div>
+                    <div class="overdue-list" id="overdue-list"></div>
+                </div>
+
+                <div class="quick-actions">
+                    <button class="quick-action-btn" data-view="receive">
+                        <i class="fas fa-plus"></i>
+                        <span>快速收衣</span>
+                    </button>
+                    <button class="quick-action-btn" data-view="query">
+                        <i class="fas fa-search"></i>
+                        <span>客户查询</span>
+                    </button>
+                    <button class="quick-action-btn" data-view="kanban">
+                        <i class="fas fa-sync"></i>
+                        <span>状态流转</span>
+                    </button>
+                    <button class="quick-action-btn" data-view="report">
+                        <i class="fas fa-file-excel"></i>
+                        <span>查看报表</span>
+                    </button>
+                </div>
+
+                <div class="stats-cards">
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: #3498db;">
+                            <i class="fas fa-tshirt"></i>
+                        </div>
+                        <div class="stat-info">
+                            <p class="stat-label">今日收衣</p>
+                            <p class="stat-value" id="stat-today-received">0</p>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: #27ae60;">
+                            <i class="fas fa-check-circle"></i>
+                        </div>
+                        <div class="stat-info">
+                            <p class="stat-label">今日取衣</p>
+                            <p class="stat-value" id="stat-today-picked">0</p>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: #f39c12;">
+                            <i class="fas fa-yen-sign"></i>
+                        </div>
+                        <div class="stat-info">
+                            <p class="stat-label">今日应收</p>
+                            <p class="stat-value" id="stat-today-amount">¥0</p>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: #9b59b6;">
+                            <i class="fas fa-coins"></i>
+                        </div>
+                        <div class="stat-info">
+                            <p class="stat-label">今日实收</p>
+                            <p class="stat-value" id="stat-today-paid">¥0</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="dashboard-kanban">
+                    <h3 class="section-title">衣物状态概览</h3>
+                    <div class="kanban-columns" id="dashboard-kanban-columns">
+                        <div class="kanban-column" data-status="received">
+                            <div class="column-header" style="border-color: #3498db;">
+                                <span class="column-title">收衣</span>
+                                <span class="column-count" id="count-received">0</span>
+                            </div>
+                            <div class="column-cards" id="cards-received"></div>
+                        </div>
+                        <div class="kanban-column" data-status="washing">
+                            <div class="column-header" style="border-color: #f39c12;">
+                                <span class="column-title">洗涤</span>
+                                <span class="column-count" id="count-washing">0</span>
+                            </div>
+                            <div class="column-cards" id="cards-washing"></div>
+                        </div>
+                        <div class="kanban-column" data-status="ironing">
+                            <div class="column-header" style="border-color: #9b59b6;">
+                                <span class="column-title">熨烫</span>
+                                <span class="column-count" id="count-ironing">0</span>
+                            </div>
+                            <div class="column-cards" id="cards-ironing"></div>
+                        </div>
+                        <div class="kanban-column" data-status="checking">
+                            <div class="column-header" style="border-color: #1abc9c;">
+                                <span class="column-title">质检</span>
+                                <span class="column-count" id="count-checking">0</span>
+                            </div>
+                            <div class="column-cards" id="cards-checking"></div>
+                        </div>
+                        <div class="kanban-column" data-status="ready">
+                            <div class="column-header" style="border-color: #27ae60;">
+                                <span class="column-title">待取</span>
+                                <span class="column-count" id="count-ready">0</span>
+                            </div>
+                            <div class="column-cards" id="cards-ready"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="view-receive" class="view">
+                <div class="receive-container">
+                    <div class="form-section">
+                        <h3 class="section-title">收衣登记</h3>
+                        <form id="receive-form" class="receive-form">
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="clothing-type">衣物类型 <span class="required">*</span></label>
+                                    <select id="clothing-type" required>
+                                        <option value="">请选择衣物类型</option>
+                                        <option value="外套">外套 - ¥35</option>
+                                        <option value="西服">西服 - ¥50</option>
+                                        <option value="裙装">裙装 - ¥30</option>
+                                        <option value="羽绒服">羽绒服 - ¥80</option>
+                                        <option value="衬衫">衬衫 - ¥20</option>
+                                        <option value="裤子">裤子 - ¥25</option>
+                                        <option value="大衣">大衣 - ¥60</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="clothing-color">颜色 <span class="required">*</span></label>
+                                    <select id="clothing-color" required>
+                                        <option value="">请选择颜色</option>
+                                        <option value="白色">白色</option>
+                                        <option value="黑色">黑色</option>
+                                        <option value="灰色">灰色</option>
+                                        <option value="蓝色">蓝色</option>
+                                        <option value="红色">红色</option>
+                                        <option value="绿色">绿色</option>
+                                        <option value="黄色">黄色</option>
+                                        <option value="粉色">粉色</option>
+                                        <option value="紫色">紫色</option>
+                                        <option value="棕色">棕色</option>
+                                        <option value="其他">其他</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="clothing-quantity">数量 <span class="required">*</span></label>
+                                    <input type="number" id="clothing-quantity" min="1" value="1" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="customer-phone">客户电话 <span class="required">*</span></label>
+                                    <input type="tel" id="customer-phone" placeholder="请输入手机号码" pattern="1[3-9]\d{9}" required>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="pickup-date">约定取衣日期 <span class="required">*</span></label>
+                                    <input type="date" id="pickup-date" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="paid-amount">实收金额</label>
+                                    <input type="number" id="paid-amount" min="0" step="0.01" placeholder="不填则默认等于应收金额">
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group full-width">
+                                    <label for="remark">备注</label>
+                                    <textarea id="remark" rows="2" placeholder="特殊要求、衣物瑕疵等备注信息"></textarea>
+                                </div>
+                            </div>
+                            <div class="form-actions">
+                                <div class="amount-display">
+                                    <span>应收金额：</span>
+                                    <span class="amount-value" id="calculated-amount">¥0.00</span>
+                                </div>
+                                <button type="button" class="btn btn-secondary" id="reset-form">
+                                    <i class="fas fa-redo"></i> 重置
+                                </button>
+                                <button type="submit" class="btn btn-primary">
+                                    <i class="fas fa-save"></i> 登记并打印小票
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                    <div class="preview-section">
+                        <h3 class="section-title">小票预览</h3>
+                        <div class="receipt-preview" id="receipt-preview">
+                            <div class="receipt-placeholder">
+                                <i class="fas fa-receipt"></i>
+                                <p>填写表单后此处显示小票预览</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="view-kanban" class="view">
+                <div class="kanban-toolbar">
+                    <div class="toolbar-left">
+                        <button class="btn btn-sm btn-secondary" id="select-all-btn">
+                            <i class="fas fa-check-square"></i> 全选
+                        </button>
+                        <button class="btn btn-sm btn-primary" id="batch-wash-btn">
+                            <i class="fas fa-tint"></i> 批量标记洗涤完成
+                        </button>
+                        <span class="selected-count" id="selected-count">已选择 0 件</span>
+                    </div>
+                    <div class="toolbar-right">
+                        <div class="scan-input">
+                            <i class="fas fa-barcode"></i>
+                            <input type="text" id="scan-code" placeholder="扫描/输入取衣码快速推进状态">
+                            <button class="btn btn-sm btn-primary" id="scan-btn">确定</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="kanban-container">
+                    <div class="kanban-columns" id="kanban-columns">
+                        <div class="kanban-column drop-zone" data-status="received">
+                            <div class="column-header" style="border-color: #3498db; background: rgba(52, 152, 219, 0.1);">
+                                <span class="column-title">
+                                    <i class="fas fa-inbox"></i> 收衣
+                                </span>
+                                <span class="column-count" id="kanban-count-received">0</span>
+                            </div>
+                            <div class="column-cards drop-target" id="kanban-cards-received"></div>
+                        </div>
+                        <div class="kanban-column drop-zone" data-status="washing">
+                            <div class="column-header" style="border-color: #f39c12; background: rgba(243, 156, 18, 0.1);">
+                                <span class="column-title">
+                                    <i class="fas fa-tint"></i> 洗涤
+                                </span>
+                                <span class="column-count" id="kanban-count-washing">0</span>
+                            </div>
+                            <div class="column-cards drop-target" id="kanban-cards-washing"></div>
+                        </div>
+                        <div class="kanban-column drop-zone" data-status="ironing">
+                            <div class="column-header" style="border-color: #9b59b6; background: rgba(155, 89, 182, 0.1);">
+                                <span class="column-title">
+                                    <i class="fas fa-fire"></i> 熨烫
+                                </span>
+                                <span class="column-count" id="kanban-count-ironing">0</span>
+                            </div>
+                            <div class="column-cards drop-target" id="kanban-cards-ironing"></div>
+                        </div>
+                        <div class="kanban-column drop-zone" data-status="checking">
+                            <div class="column-header" style="border-color: #1abc9c; background: rgba(26, 188, 156, 0.1);">
+                                <span class="column-title">
+                                    <i class="fas fa-search"></i> 质检
+                                </span>
+                                <span class="column-count" id="kanban-count-checking">0</span>
+                            </div>
+                            <div class="column-cards drop-target" id="kanban-cards-checking"></div>
+                        </div>
+                        <div class="kanban-column drop-zone" data-status="ready">
+                            <div class="column-header" style="border-color: #27ae60; background: rgba(39, 174, 96, 0.1);">
+                                <span class="column-title">
+                                    <i class="fas fa-gift"></i> 待取
+                                </span>
+                                <span class="column-count" id="kanban-count-ready">0</span>
+                            </div>
+                            <div class="column-cards drop-target" id="kanban-cards-ready"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="view-query" class="view">
+                <div class="query-container">
+                    <div class="search-section">
+                        <div class="search-box">
+                            <i class="fas fa-search"></i>
+                            <input type="text" id="query-input" placeholder="输入手机号或取衣码查询">
+                            <button class="btn btn-primary" id="query-btn">查询</button>
+                        </div>
+                        <p class="search-tip">支持手机号模糊查询和取衣码精确查询</p>
+                    </div>
+
+                    <div class="query-results" id="query-results">
+                        <div class="empty-state">
+                            <i class="fas fa-search"></i>
+                            <p>请输入手机号或取衣码进行查询</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="view-report" class="view">
+                <div class="report-container">
+                    <div class="report-toolbar">
+                        <div class="date-selector">
+                            <label for="report-date">选择日期：</label>
+                            <input type="date" id="report-date">
+                            <button class="btn btn-sm btn-primary" id="generate-report-btn">生成日报表</button>
+                        </div>
+                        <div class="report-actions">
+                            <button class="btn btn-secondary" id="import-excel-btn">
+                                <i class="fas fa-file-import"></i> 导入Excel
+                            </button>
+                            <button class="btn btn-success" id="export-excel-btn">
+                                <i class="fas fa-file-excel"></i> 导出衣物清单
+                            </button>
+                            <input type="file" id="excel-file-input" accept=".xlsx,.xls" style="display: none;">
+                        </div>
+                    </div>
+
+                    <div class="daily-report" id="daily-report">
+                        <h3 class="section-title">日结报表</h3>
+                        <div class="report-stats">
+                            <div class="report-stat">
+                                <span class="report-label">当日收衣数量</span>
+                                <span class="report-value" id="report-received-count">0</span>
+                            </div>
+                            <div class="report-stat">
+                                <span class="report-label">当日取衣数量</span>
+                                <span class="report-value" id="report-picked-count">0</span>
+                            </div>
+                            <div class="report-stat">
+                                <span class="report-label">应收总金额</span>
+                                <span class="report-value" id="report-amount">¥0.00</span>
+                            </div>
+                            <div class="report-stat">
+                                <span class="report-label">实收总金额</span>
+                                <span class="report-value" id="report-paid">¥0.00</span>
+                            </div>
+                        </div>
+
+                        <div class="report-details">
+                            <h4>收衣明细</h4>
+                            <div class="table-container">
+                                <table class="data-table" id="received-detail-table">
+                                    <thead>
+                                        <tr>
+                                            <th>取衣码</th>
+                                            <th>衣物类型</th>
+                                            <th>颜色</th>
+                                            <th>数量</th>
+                                            <th>客户电话</th>
+                                            <th>取衣日期</th>
+                                            <th>应收金额</th>
+                                            <th>实收金额</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="report-details">
+                            <h4>取衣明细</h4>
+                            <div class="table-container">
+                                <table class="data-table" id="picked-detail-table">
+                                    <thead>
+                                        <tr>
+                                            <th>取衣码</th>
+                                            <th>衣物类型</th>
+                                            <th>颜色</th>
+                                            <th>数量</th>
+                                            <th>客户电话</th>
+                                            <th>取衣时间</th>
+                                            <th>应收金额</th>
+                                            <th>实收金额</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="import-preview-modal" id="import-preview-modal" style="display: none;">
+                        <div class="modal-content">
+                            <div class="modal-header">
+                                <h3>导入预览</h3>
+                                <button class="modal-close" id="close-import-modal">&times;</button>
+                            </div>
+                            <div class="modal-body">
+                                <p>即将导入以下衣物数据，请确认：</p>
+                                <div class="table-container">
+                                    <table class="data-table" id="import-preview-table">
+                                        <thead>
+                                            <tr>
+                                                <th>衣物类型</th>
+                                                <th>颜色</th>
+                                                <th>数量</th>
+                                                <th>客户电话</th>
+                                                <th>取衣日期</th>
+                                                <th>应收金额</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody></tbody>
+                                    </table>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button class="btn btn-secondary" id="cancel-import">取消</button>
+                                <button class="btn btn-primary" id="confirm-import">确认导入</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <div class="modal" id="receipt-modal">
+        <div class="modal-content receipt-modal-content">
+            <div class="modal-header">
+                <h3>取衣小票</h3>
+                <button class="modal-close" data-close="receipt-modal">&times;</button>
+            </div>
+            <div class="modal-body" id="receipt-modal-body"></div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" data-close="receipt-modal">关闭</button>
+                <button class="btn btn-primary" id="print-receipt-btn">
+                    <i class="fas fa-print"></i> 打印小票
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal" id="detail-modal">
+        <div class="modal-content detail-modal-content">
+            <div class="modal-header">
+                <h3>衣物详情</h3>
+                <button class="modal-close" data-close="detail-modal">&times;</button>
+            </div>
+            <div class="modal-body" id="detail-modal-body"></div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" data-close="detail-modal">关闭</button>
+                <button class="btn btn-primary" id="next-status-btn">
+                    <i class="fas fa-arrow-right"></i> 推进到下一状态
+                </button>
+                <button class="btn btn-success" id="pickup-btn" style="display: none;">
+                    <i class="fas fa-gift"></i> 确认取衣
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="js/storage.js"></script>
+    <script src="js/state.js"></script>
+    <script src="js/pricing.js"></script>
+    <script src="js/codeGenerator.js"></script>
+    <script src="js/overdue.js"></script>
+    <script src="js/drag.js"></script>
+    <script src="js/receipt.js"></script>
+    <script src="js/excel.js"></script>
+    <script src="js/report.js"></script>
+    <script src="js/mock.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
