@@ -455,9 +455,13 @@ function initReceiveForm() {
     
     document.getElementById('reset-form').addEventListener('click', function() {
         document.getElementById('receive-form').reset();
+        const today = new Date();
+        const tomorrow = new Date(today);
+        tomorrow.setDate(tomorrow.getDate() + 3);
+        document.getElementById('pickup-date').value = tomorrow.toISOString().split('T')[0];
+        document.getElementById('pickup-date').min = today.toISOString().split('T')[0];
         calculateFormAmount();
         updateReceiptPreview();
-        initReceiveForm();
     });
     
     document.getElementById('receive-form').addEventListener('submit', function(e) {
@@ -500,9 +504,13 @@ function initReceiveForm() {
         ReceiptManager.showReceiptModal(clothing);
         
         this.reset();
+        const today = new Date();
+        const tomorrow = new Date(today);
+        tomorrow.setDate(tomorrow.getDate() + 3);
+        document.getElementById('pickup-date').value = tomorrow.toISOString().split('T')[0];
+        document.getElementById('pickup-date').min = today.toISOString().split('T')[0];
         calculateFormAmount();
         updateReceiptPreview();
-        initReceiveForm();
     });
     
     calculateFormAmount();
@@ -581,8 +589,6 @@ function initKanban() {
         if (!currentViewingClothing) return;
         openPaymentModal(currentViewingClothing);
     });
-    
-    initPaymentModal();
     
     window.onClothingStatusChange = function() {
         renderKanban();
@@ -666,6 +672,7 @@ function openPaymentModal(clothing) {
     hideModal('detail-modal');
     showModal('payment-modal');
     
+    cleanupPaymentModalEvents();
     bindPaymentModalEvents();
 }
 
@@ -699,9 +706,18 @@ function bindPaymentModalEvents() {
     paidAmountInput.addEventListener('input', updatePaymentSummary);
     paymentMethodSelect.addEventListener('change', updatePaymentSummary);
     
-    confirmBtn.addEventListener('click', confirmPayment);
+    confirmBtn._boundHandler = confirmPayment;
+    confirmBtn.addEventListener('click', confirmBtn._boundHandler);
     
     updatePaymentSummary();
+}
+
+function cleanupPaymentModalEvents() {
+    const confirmBtn = document.getElementById('confirm-payment-btn');
+    if (confirmBtn && confirmBtn._boundHandler) {
+        confirmBtn.removeEventListener('click', confirmBtn._boundHandler);
+        confirmBtn._boundHandler = null;
+    }
 }
 
 function confirmPayment() {
@@ -746,6 +762,7 @@ function confirmPayment() {
     if (result.success) {
         showToast('结算成功！衣物已取走', 'success');
         hideModal('payment-modal');
+        cleanupPaymentModalEvents();
         currentViewingClothing = null;
         renderKanban();
         renderDashboard();
@@ -756,10 +773,14 @@ function confirmPayment() {
 
 function initPaymentModal() {
     const cancelBtn = document.getElementById('cancel-payment-btn');
-    cancelBtn.addEventListener('click', function() {
-        hideModal('payment-modal');
-        currentViewingClothing = null;
-    });
+    if (cancelBtn && !cancelBtn._initialized) {
+        cancelBtn._initialized = true;
+        cancelBtn.addEventListener('click', function() {
+            hideModal('payment-modal');
+            cleanupPaymentModalEvents();
+            currentViewingClothing = null;
+        });
+    }
 }
 
 function handleScanCode() {
@@ -1105,6 +1126,7 @@ document.addEventListener('DOMContentLoaded', function() {
     initKanban();
     initQuery();
     initReport();
+    initPaymentModal();
     initOverdueCheck();
     
     renderDashboard();
